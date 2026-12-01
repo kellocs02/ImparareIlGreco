@@ -18,10 +18,42 @@
     return out;
   }
 
+  // Memoria tra una sessione e l'altra: le parole viste di recente non tornano subito, anche se premi «Un'altra sessione».
+  const RECENT_KEY = "inf-recent-v1";
+  const loadRecent = () => { try { const a = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); return Array.isArray(a) ? a.filter((x) => typeof x === "string") : []; } catch (e) { return []; } };
+  const saveRecent = (ids) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify(ids.slice(-400))); } catch (e) { /* memoria del browser bloccata: non è grave */ } };
+  const tierOf = (w) => { const b = boxOf(w); return b >= 3 ? 2 : b >= 1 ? 1 : 0; }; // 0 = nuova o da rifare, 1 = a metà, 2 = già imparata
+
+  // Sceglie n parole: mai quelle già usate in questa sessione (exclude), poi in ordine di preferenza
+  // 1) non viste di recente, 2) ancora da imparare prima delle già imparate, 3) mai due parole con lo stesso testo greco.
   function pickWords(n, exclude) {
-    const pool = shuffle(WORDS.filter((w) => !exclude.has(w.id)));
-    const take = pool.length >= n ? pool.slice(0, n) : pool.concat(shuffle(WORDS.filter((w) => !pool.includes(w))).slice(0, n - pool.length));
+    const recent = loadRecent(), keep = Math.floor(WORDS.length * 0.6); // «di recente» = circa il 60% del mazzo
+    const recentSet = new Set(recent.slice(-keep));
+    const usedGr = new Set([...exclude].map((id) => { const w = WORDS.find((x) => x.id === id); return w ? norm(w.gr) : id; }));
+    const take = [], takenGr = new Set(usedGr);
+    const fill = (cands) => {
+      for (const w of cands) {
+        if (take.length >= n) break;
+        const k = norm(w.gr); if (takenGr.has(k) || take.includes(w)) continue;
+        takenGr.add(k); take.push(w);
+      }
+    };
+    const fresh = shuffle(WORDS.filter((w) => !exclude.has(w.id) && !recentSet.has(w.id)));
+    fill(fresh.map((w, i) => ({ w, i })).sort((a, b) => tierOf(a.w) - tierOf(b.w) || a.i - b.i).map((x) => x.w));
+    if (take.length < n) { // mazzo piccolo: si riprendono prima le parole viste meno di recente
+      const old = recent.filter((id) => recentSet.has(id)).map((id) => WORDS.find((x) => x.id === id)).filter((w) => w && !exclude.has(w.id));
+      fill(old);
+    }
+    if (take.length < n) fill(shuffle(WORDS.filter((w) => !exclude.has(w.id)))); // ultima spiaggia
+    if (take.length < n) { takenGr.clear(); fill(shuffle(WORDS)); }
     return take.slice(0, n);
+  }
+
+  // pesca n parole e le segna tra quelle viste di recente (anche per le sessioni successive)
+  function drawWords(n, exclude) {
+    const ws = pickWords(n, exclude);
+    saveRecent(loadRecent().filter((id) => !ws.some((w) => w.id === id)).concat(ws.map((w) => w.id)));
+    return ws;
   }
 
   // ---------- Sessione ----------
@@ -33,7 +65,7 @@
 
     const grab = (n) => {
       if (seen.size + n > WORDS.length) seen.clear(); // mazzo esaurito: si ricomincia a pescare da tutte le parole
-      const ws = pickWords(n, seen);
+      const ws = drawWords(n, seen);
       ws.forEach((w) => seen.add(w.id));
       return ws;
     };
@@ -93,8 +125,16 @@
     }
 
     function recapPhase() {
-      const bag = []; while (bag.length < RECAP_N) bag.push(...shuffle(covered));
-      const qs = shuffle(bag).slice(0, RECAP_N);
+      // ogni parola una volta; le domande in più vanno sulle parole sbagliate (poi, se servono ancora, su parole a caso)
+      const extra = shuffle([...wrongWords.values()]);
+      let qs = shuffle(covered);
+      while (qs.length < RECAP_N) qs = qs.concat(extra.length ? extra.splice(0, RECAP_N - qs.length) : shuffle(covered).slice(0, RECAP_N - qs.length));
+      qs = shuffle(qs).slice(0, RECAP_N);
+      for (let k = 1; k < qs.length; k++) { // mai la stessa parola due volte di fila
+        if (qs[k].id !== qs[k - 1].id) continue;
+        const j = qs.findIndex((x, m) => m > k && x.id !== qs[k].id && (m + 1 >= qs.length || x.id !== qs[m + 1].id));
+        if (j > k) [qs[k], qs[j]] = [qs[j], qs[k]];
+      }
       let i = 0;
       const show = () => {
         if (i >= qs.length) return finish();
@@ -140,6 +180,7 @@
   }
 
   function exitInfinite() { go("home"); }
+  window.InfinitoPick = drawWords; // usato solo dai test
 
   // ---------- Pulsante in Home ----------
   const baseHomeInf = renderHome;

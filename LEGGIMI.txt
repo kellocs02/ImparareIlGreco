@@ -1,0 +1,16 @@
+AGGIORNAMENTO — Tabelle dei verbi + modalita infinita
+
+Copia questi file nella cartella principale del progetto (quella con index.html), sovrascrivendo quelli esistenti:
+
+NUOVI
+  verbi-tabelle.js     vista di consultazione dei verbi (+ schermata Modelli)
+  verbi-tabelle.css    stile della vista
+
+MODIFICATI
+  index.html           collega css e script nuovi
+  sw.js                cache offline: file nuovi, versione cache v37
+  app.js               due righe: la schermata "tabelle" nel router
+  layout.js            pulsante "Tabelle dei verbi" in Home
+  infinito.js          modalita infinita: meno parole ripetute
+
+Poi: git add . / commit / push. Sul telefono, chiudi e riapri l'app una o due volte per far scaricare la nuova versione.
