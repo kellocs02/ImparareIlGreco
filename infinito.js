@@ -190,6 +190,8 @@
     if (tiles) {
       tiles.insertAdjacentHTML("beforeend", `<button class="tile2" id="goInf" style="grid-column:1 / -1"><i>∞</i><b>Modalità infinita</b><span>studia e mettiti alla prova, parole sempre nuove</span></button>`);
       $("#goInf").onclick = startInfinite;
+      tiles.insertAdjacentHTML("beforeend", `<button class="tile2" id="goSteps" style="grid-column:1 / -1"><i>🔀</i><b>Infinita a tappe</b><span>5 sezioni che hai completato, mischiate</span></button>`);
+      $("#goSteps").onclick = () => startSteps();
     }
   };
 })();

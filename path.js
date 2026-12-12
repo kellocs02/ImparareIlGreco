@@ -134,7 +134,7 @@ function composeTest(ctx, N) {
 }
 
 // ---------- Esecuzione di un test ----------
-function runTest(qs, { title, onEnd, onExit, more, onAnswer, meter }) { // more: se c'è, le domande non finiscono mai
+function runTest(qs, { title, onEnd, onExit, more, onAnswer, meter, repeat }) { // repeat: gli errori tornano anche in un test con un numero fisso di domande // more: se c'è, le domande non finiscono mai
   let i = 0, score = 0;
   const missed = [];
   const show = () => {
@@ -164,9 +164,9 @@ function runTest(qs, { title, onEnd, onExit, more, onAnswer, meter }) { // more:
       if (q.say) speak(q.say);
       if (onAnswer) onAnswer(q, ok);
       if (meter) { $("#bar").style.width = meter().pct + "%"; $("#mt").textContent = meter().text; }
-      if (more && !ok) { // l'errore torna dopo 3 o 4 altre domande
+      if ((more || repeat) && !ok) { // l'errore torna dopo 3 o 4 altre domande
         const gap = 3 + Math.floor(Math.random() * 2);
-        if (qs.length - i - 1 < gap) qs.push(...more(missed));
+        if (more && qs.length - i - 1 < gap) qs.push(...more(missed));
         qs.splice(i + 1 + gap, 0, { ...q, opts: q.opts && shuffle(q.opts) });
       }
       $("#fb").innerHTML = `${ok ? "✅ Giusto!" : "❌ " + (q.pre || "Era ")} ${q.after}
@@ -237,6 +237,46 @@ function startUnitEndless(a, i) {
   const qs = more();
   if (qs.length < 3) return toast("Per questa sezione non ci sono abbastanza domande");
   runTest(qs, { title: "∞ " + u.t, more, onAnswer, meter: total ? meter : null, onExit: summary });
+}
+
+// ---------- Infinita a tappe: 5 sezioni completate, mischiate ----------
+const STEPS_N = 5, STEP_Q = 8; // sezioni per giro · domande per sezione
+function startSteps(picked, last) {
+  const done = [];
+  UNITS.forEach((us, a) => us.forEach((u, i) => { if (passedU(u.id)) done.push({ a, i, u }); }));
+  if (!done.length) return toast("Supera il test di almeno una sezione");
+  if (!picked) { // prima le sezioni che non erano nel giro precedente
+    const old = new Set((last || []).map((x) => x.u.id));
+    picked = shuffle(done.filter((x) => !old.has(x.u.id))).concat(shuffle(done.filter((x) => old.has(x.u.id)))).slice(0, STEPS_N);
+  }
+  const order = shuffle(picked), home = () => go("home");
+  const name = (x) => `Livello ${LEVELS[x.a].n} · ${x.u.t}`;
+  let k = 0, asked = 0, right = 0;
+  const screen = (title, text, btns) => {
+    view.innerHTML = `<div class="done"><div class="emoji">${k < order.length ? "➡️" : "🏆"}</div><h2>${title}</h2><p>${text}</p></div>
+      ${btns.map((b, n) => `<button class="big${n ? " alt" : ""}" id="s${n}">${b[0]}</button>`).join("")}`;
+    btns.forEach((b, n) => ($("#s" + n).onclick = b[1]));
+    window.scrollTo(0, 0);
+  };
+  const step = () => {
+    const x = order[k], qs = composeTest(ctxOf(x.a, unitParts(x.u)), STEP_Q);
+    const next = () => {
+      k++;
+      if (k < order.length) return screen(`Tappa ${k} di ${order.length} fatta`, `Ora: ${esc(name(order[k]))}`, [["Avanti", step], ["Esci", home]]);
+      const btns = [["Rifai queste sezioni", () => startSteps(picked)]];
+      if (done.length > order.length) btns.push(["Scegline altre", () => startSteps(null, picked)]);
+      screen("Giro completato", `${Math.round((right / (asked || 1)) * 100)}% di risposte corrette<br>${order.map((o) => esc(name(o))).join("<br>")}`, btns.concat([["Torna alla home", home]]));
+    };
+    if (!qs.length) return next();
+    runTest(qs, {
+      title: `Tappa ${k + 1}/${order.length} · ${name(x)}`, repeat: true, onExit: home, onEnd: next,
+      onAnswer: (q, ok) => {
+        asked++; if (ok) right++;
+        if (q.w) { state.ms = state.ms || {}; state.ms[q.w.id] = ok ? (state.ms[q.w.id] || 0) + 1 : 0; save(); }
+      }
+    });
+  };
+  step();
 }
 
 // ---------- Home: i livelli ----------
