@@ -134,10 +134,11 @@ function composeTest(ctx, N) {
 }
 
 // ---------- Esecuzione di un test ----------
-function runTest(qs, { title, onEnd, onExit }) {
+function runTest(qs, { title, onEnd, onExit, more, onAnswer, meter }) { // more: se c'è, le domande non finiscono mai
   let i = 0, score = 0;
   const missed = [];
   const show = () => {
+    if (more && i >= qs.length) qs.push(...more(missed));
     if (i >= qs.length) return onEnd({ score, total: qs.length, missed });
     const q = qs[i];
     const body = q.typed
@@ -147,9 +148,10 @@ function runTest(qs, { title, onEnd, onExit }) {
       : `<div class="opts">${q.opts.map((o, k) => `<button class="opt" data-k="${k}">${esc(o)}</button>`).join("")}</div>`;
     const sm = q.sm || [...q.main].length > 16;
     view.innerHTML = `
-      <button class="back" id="exit">← Esci dal test</button>
-      <div class="progress"><div style="width:${(i / qs.length) * 100}%"></div></div>
-      <p class="count">${esc(title)} · domanda ${i + 1} / ${qs.length}</p>
+      <button class="back" id="exit">← ${more ? "Esci" : "Esci dal test"}</button>
+      <div class="progress"><div id="bar" style="width:${meter ? meter().pct : (i / qs.length) * 100}%"></div></div>
+      <p class="count">${esc(title)} · domanda ${i + 1}${more ? "" : ` / ${qs.length}`}</p>
+      ${meter ? `<p class="count" id="mt">${meter().text}</p>` : ""}
       <div class="card q"><div class="prompt">${esc(q.prompt)}</div>
         <div class="gr${sm ? " sm" : ""}">${esc(q.main)}</div>${q.sub ? `<div class="it sm">${esc(q.sub)}</div>` : ""}
         ${q.spk ? `<button class="spk" id="spk" aria-label="Ascolta">🔊</button>` : ""}</div>${body}<p class="fb" id="fb"></p>`;
@@ -160,8 +162,15 @@ function runTest(qs, { title, onEnd, onExit }) {
       if (ok) score++;
       if (q.w) { grade(q.w, ok); if (!ok) missed.push(q.w); } else logAnswer(ok);
       if (q.say) speak(q.say);
+      if (onAnswer) onAnswer(q, ok);
+      if (meter) { $("#bar").style.width = meter().pct + "%"; $("#mt").textContent = meter().text; }
+      if (more && !ok) { // l'errore torna dopo 3 o 4 altre domande
+        const gap = 3 + Math.floor(Math.random() * 2);
+        if (qs.length - i - 1 < gap) qs.push(...more(missed));
+        qs.splice(i + 1 + gap, 0, { ...q, opts: q.opts && shuffle(q.opts) });
+      }
       $("#fb").innerHTML = `${ok ? "✅ Giusto!" : "❌ " + (q.pre || "Era ")} ${q.after}
-        <button class="big" id="nx">${i + 1 === qs.length ? "Vedi il risultato" : "Avanti"}</button>`;
+        <button class="big" id="nx">${!more && i + 1 === qs.length ? "Vedi il risultato" : "Avanti"}</button>`;
       $("#nx").onclick = () => { i++; show(); };
     };
     if (q.typed) {
@@ -188,6 +197,46 @@ function runTest(qs, { title, onEnd, onExit }) {
     }
   };
   show();
+}
+
+// ---------- Modalità infinita di una sezione (dopo il test finale del livello) ----------
+const MASTER_N = 3; // risposte giuste di fila perché una parola conti come imparata
+function startUnitEndless(a, i) {
+  const u = UNITS[a][i], ctx = ctxOf(a, unitParts(u));
+  state.ms = state.ms || {}; state.stars = state.stars || {}; // serie di risposte giuste per parola · sezioni completate
+  const total = ctx.words.length, mastered = (w) => (state.ms[w.id] || 0) >= MASTER_N;
+  const count = () => ctx.words.filter(mastered).length;
+  const meter = () => ({ pct: total ? (count() / total) * 100 : 0, text: `Parole imparate: ${count()} / ${total}${state.stars[u.id] ? " ★" : ""}` });
+  const more = () => {
+    ctx.prefer = new Set(ctx.words.filter((w) => !mastered(w)).map((w) => w.id)); // prima quelle non ancora imparate
+    return shuffle(composeTest(ctx, TEST_N));
+  };
+  let asked = 0, right = 0;
+  const wrong = new Map(); // testo greco -> voce sbagliata in questa sessione
+  const summary = () => {
+    if (!asked) return openLevel(a);
+    const ws = [...wrong.values()];
+    view.innerHTML = `<div class="done"><div class="emoji">${ws.length ? "📘" : "🏆"}</div><h2>Com'è andata</h2>
+      <p>${asked} ${asked === 1 ? "domanda" : "domande"} · ${Math.round((right / asked) * 100)}% corrette<br>${meter().text}</p></div>
+      ${ws.length ? `<h2>Da riascoltare</h2><div class="words">${ws.map((x, k) => `<button class="wr" data-k="${k}"><span class="g">${esc(x.gr)}</span><span class="p">${esc(x.tr)}</span><span class="i">${esc(x.it)}</span><u>🔊</u></button>`).join("")}</div>` : ""}
+      <button class="big" id="again">Continua ad allenarti</button><button class="big alt" id="back">Torna al livello</button>`;
+    view.querySelectorAll(".wr").forEach((b) => (b.onclick = () => speak(ws[+b.dataset.k].gr)));
+    $("#again").onclick = () => startUnitEndless(a, i);
+    $("#back").onclick = () => openLevel(a);
+    window.scrollTo(0, 0);
+  };
+  const onAnswer = (q, ok) => {
+    asked++; if (ok) right++;
+    else if (q.w) wrong.set(q.w.gr, q.w);
+    else if (q.say) wrong.set(q.say, { gr: q.say, tr: "", it: q.kind === "fill" ? q.sub : "" });
+    if (!q.w) return; // frasi e verbi si allenano, ma la barra conta le parole
+    state.ms[q.w.id] = ok ? (state.ms[q.w.id] || 0) + 1 : 0;
+    if (total && count() === total && !state.stars[u.id]) { state.stars[u.id] = 1; toast("★ Sezione completata!"); }
+    save();
+  };
+  const qs = more();
+  if (qs.length < 3) return toast("Per questa sezione non ci sono abbastanza domande");
+  runTest(qs, { title: "∞ " + u.t, more, onAnswer, meter: total ? meter : null, onExit: summary });
 }
 
 // ---------- Home: i livelli ----------
@@ -233,6 +282,7 @@ function openLevel(a) {
     const p = state.pu[u.id], open = unitOpen(a, i);
     h += `<button class="unit ${p ? "fin" : open ? "" : "lock"}" data-i="${i}"><span class="ub">${p ? "✓" : open ? i + 1 : "🔒"}</span>
       <span><b>${esc(u.t)}</b><small>${esc(unitMeta(u))}${p ? ` · migliore ${p.pct}%` : ""}</small></span><i>›</i></button>`;
+    if (fin || state.free) h += `<button class="endless" data-inf="${i}">∞ Modalità infinita${(state.stars || {})[u.id] ? " ★" : ""}</button>`;
   });
   const fo = finalOpen(a);
   h += `<button class="unit ${fin ? "fin" : fo ? "" : "lock"}" id="fin"><span class="ub">${fin ? "✓" : fo ? "🏁" : "🔒"}</span>
@@ -244,6 +294,7 @@ function openLevel(a) {
     if (!unitOpen(a, i)) return toast("Prima supera: " + us[i - 1].t);
     openUnit(a, i);
   }));
+  view.querySelectorAll("[data-inf]").forEach((b) => (b.onclick = () => startUnitEndless(a, +b.dataset.inf)));
   $("#fin").onclick = () => (finalOpen(a) ? startFinal(a) : toast("Prima supera tutte le unità del livello"));
 }
 

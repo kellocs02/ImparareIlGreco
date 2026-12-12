@@ -163,3 +163,4 @@ nav button{font-size:11px}
 .letter.got{border-color:var(--ok);background:var(--okbg)}
 .qtop{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:var(--muted);font-size:14px}
 .qtop .back{padding:4px 0}
+.endless{display:block;margin:6px 0 10px 56px;padding:8px 14px;border:1.5px solid var(--blue);border-radius:999px;background:none;color:var(--blue);font:inherit;font-size:14px;font-weight:600}
