@@ -196,6 +196,19 @@ n,παιδί,παιδιά,il bambino,i bambini`);
       (i) => { const [id, t, preps, pls, text, tab] = PSTEPS[i]; lesson(id, t, `<p class="note">${text}</p>${tab}`, () => prepQ(preps, pls), openPreps, []); });
   }
 
+  // Tutto quello che queste sezioni possono pronunciare (lo usa genera_lista.js per creare gli mp3)
+  window.SezioniTesti = () => {
+    const out = [];
+    NOUNS.forEach((n) => STEPS[6][2].forEach(([def, acc, pl]) => {
+      const a = art(n, def, acc, pl), w = n[1 + (pl ? 2 : 0) + (acc ? 1 : 0)];
+      const subj = def ? "" : { m: "Αυτός είναι ", f: "Αυτή είναι ", n: "Αυτό είναι " }[n[0]];
+      out.push(acc ? `Βλέπω ${a} ${w}.` : def ? `${a[0].toUpperCase() + a.slice(1)} ${w} είναι εδώ.` : `${subj}${a} ${w}.`);
+    }));
+    GROUPS.forEach((g) => g[3].forEach((w) => out.push(w[0], w[3], `${w[0]}. ${w[3]}`)));
+    Object.values(FR).forEach(([pre, gr, , pool]) => pool.forEach((x) => [0, 1].forEach((pl) => out.push(`${gr} ${pre}${art(x.n, 1, 1, pl)} ${x.n[pl ? 4 : 2]}.`))));
+    return out;
+  };
+
   const baseHome = renderHome;
   renderHome = function () {
     baseHome();
